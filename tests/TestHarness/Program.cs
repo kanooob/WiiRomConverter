@@ -165,6 +165,14 @@ if (WiiConverter.FindDolphinTool() == null)
     Check(r2.Failed == 1, "rvz without DolphinTool = clean error");
 
 // Live GameTDB check (covers + wiitdb.xml) for a real PAL GameCube ID.
+// Opt-in only: CI must not go red because GameTDB or the network hiccuped.
+// Run with WIICONVERTER_LIVE_TESTS=1 to include it.
+if (Environment.GetEnvironmentVariable("WIICONVERTER_LIVE_TESTS") != "1")
+{
+    Console.WriteLine("SKIP live GameTDB check (set WIICONVERTER_LIVE_TESTS=1 to run it)");
+    Console.WriteLine(failures == 0 ? "\nALL TESTS PASSED" : $"\n{failures} FAILURE(S)");
+    return failures;
+}
 string dest2 = Path.Combine(root, "dest2");
 var r3 = new WiiConverter(m => Console.WriteLine("  " + m))
     .ConvertAll(new[] { gcIso }, new ConvertOptions { Destination = dest2, DownloadCovers = true });
