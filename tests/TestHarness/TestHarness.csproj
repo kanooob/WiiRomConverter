@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/WiiRomConverter/Core.cs" Link="Core.cs" />
+    <Compile Include="../../src/WiiRomConverter/Ftp.cs" Link="Ftp.cs" />
+    <Compile Include="../../src/WiiRomConverter/Wiiload.cs" Link="Wiiload.cs" />
   </ItemGroup>
 </Project>

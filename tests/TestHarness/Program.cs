@@ -164,6 +164,69 @@ var r2 = new WiiConverter(m => Console.WriteLine("  " + m))
 if (WiiConverter.FindDolphinTool() == null)
     Check(r2.Failed == 1, "rvz without DolphinTool = clean error");
 
+// --- FTP upload to a fake WiiXplorer, incl. skip-identical and resume ---
+{
+    string ftpRoot = Path.Combine(root, "fake-wii");
+    using var server = new FakeFtpServer(ftpRoot);
+    var ftpOpt = new FtpOptions { Host = "127.0.0.1", Port = server.Port, RemoteRoot = "/usb" };
+    var uploader = new WiiFtpUploader(m => Console.WriteLine("  " + m));
+    string report = uploader.TestConnection(ftpOpt);
+    Check(report.Contains("/usb"), "ftp test connection lists /usb");
+
+    var up1 = uploader.UploadTree(dest, ftpOpt);
+    Check(up1.Failed == 0 && up1.Uploaded > 0, $"ftp upload ok ({up1.Uploaded} files)");
+    string remoteWbfs = Path.Combine(ftpRoot, "usb", "wbfs", "Mario Kart Wii [RMCP01]", "RMCP01.wbfs");
+    Check(File.Exists(remoteWbfs), "ftp wbfs landed in /usb/wbfs/Titre [ID]/");
+    Check(File.Exists(Path.Combine(ftpRoot, "usb", "games", "Super Smash Bros Melee [GALP01]", "game.iso")),
+        "ftp gamecube landed in /usb/games/Titre [ID]/game.iso");
+    Check(!File.Exists(Path.Combine(ftpRoot, "usb", "LISEZ-MOI.txt")), "ftp skips LISEZ-MOI.txt");
+
+    var up2 = uploader.UploadTree(dest, ftpOpt);
+    Check(up2.Uploaded == 0 && up2.Skipped == up1.Uploaded, "ftp second run skips identical files");
+
+    // Truncate a remote file: next run must resume it back to full size.
+    long fullSize = new FileInfo(remoteWbfs).Length;
+    using (var fs = new FileStream(remoteWbfs, FileMode.Open)) fs.SetLength(fullSize / 3);
+    var up3 = uploader.UploadTree(dest, ftpOpt);
+    Check(up3.Failed == 0 && new FileInfo(remoteWbfs).Length == fullSize, "ftp resume restores truncated file");
+}
+
+// --- wiiload protocol against a fake Homebrew Channel ---
+{
+    var wiiload = new WiiloadClient(m => Console.WriteLine("  " + m));
+    byte[] dol = new byte[200_000];
+    new Random(42).NextBytes(dol);
+    using (var fake = new FakeWiiloadServer())
+    {
+        wiiload.SendExecutable("127.0.0.1", dol, "boot.dol", default, fake.Port);
+        var (header, payload, wiiloadArgs) = fake.Received.GetAwaiter().GetResult();
+        Check(Encoding.ASCII.GetString(header, 0, 4) == "HAXX" && header[4] == 0 && header[5] == 5,
+            "wiiload header magic/version");
+        uint uncompressed = (uint)((header[12] << 24) | (header[13] << 16) | (header[14] << 8) | header[15]);
+        Check(uncompressed == (uint)dol.Length, "wiiload uncompressed size field");
+        Check(FakeWiiloadServer.Inflate(payload).SequenceEqual(dol), "wiiload dol payload round-trips (zlib)");
+        Check(Encoding.ASCII.GetString(wiiloadArgs) == "boot.dol\0\0", "wiiload args = filename + double NUL");
+    }
+    byte[] zip;
+    using (var ms = new MemoryStream())
+    {
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var entry = archive.CreateEntry("wiixplorer/boot.dol");
+            using var s = entry.Open();
+            s.Write(dol, 0, 4096);
+        }
+        zip = ms.ToArray();
+    }
+    using (var fake = new FakeWiiloadServer())
+    {
+        wiiload.SendAppZip("127.0.0.1", zip, "wiixplorer.zip", default, fake.Port);
+        var (header, payload, _) = fake.Received.GetAwaiter().GetResult();
+        uint uncompressed = (uint)((header[12] << 24) | (header[13] << 16) | (header[14] << 8) | header[15]);
+        Check(uncompressed == 0 && payload.SequenceEqual(zip), "wiiload app zip sent raw for SD install");
+    }
+}
+
 // Live GameTDB check (covers + wiitdb.xml) for a real PAL GameCube ID.
 // Opt-in only: CI must not go red because GameTDB or the network hiccuped.
 // Run with WIICONVERTER_LIVE_TESTS=1 to include it.

@@ -23,14 +23,20 @@ internal sealed class MainForm : Form
     private readonly CheckBox _keepAll = new() { Text = "Garder les partitions update/chaîne Wii (plus gros, inutile en général)", Checked = false, AutoSize = true };
     private readonly Button _convert = new() { Text = "▶  Tout convertir", Height = 44, Font = new Font("Segoe UI", 12, FontStyle.Bold) };
     private readonly Button _cancel = new() { Text = "Annuler", Height = 44, Enabled = false };
+    private readonly TextBox _wiiIp = new() { Width = 130, PlaceholderText = "192.168.1.x" };
+    private readonly NumericUpDown _wiiPort = new() { Minimum = 1, Maximum = 65535, Value = 21, Width = 70 };
+    private readonly ComboBox _remoteRoot = new() { Width = 110, DropDownStyle = ComboBoxStyle.DropDown };
+    private readonly TextBox _ftpUser = new() { Width = 110, Text = "anonymous" };
+    private readonly TextBox _ftpPass = new() { Width = 110, UseSystemPasswordChar = true };
+    private readonly CheckBox _sendAfter = new() { Text = "Envoyer à la Wii/vWii après conversion", AutoSize = true };
     private CancellationTokenSource? _cts;
 
     public MainForm(string[] args)
     {
         Text = "Wii ROM Converter — tout-en-un Wii / GameCube / rétro";
         Width = 980;
-        Height = 720;
-        MinimumSize = new Size(820, 600);
+        Height = 830;
+        MinimumSize = new Size(860, 680);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10);
         AllowDrop = true;
@@ -95,8 +101,13 @@ internal sealed class MainForm : Form
             "• Rétro NES/SNES/GB/GBA/Mega Drive/N64… → dossiers des émulateurs Wii (snes9xgx/roms, etc.).\n" +
             "  Pas d'injection Virtual Console : ça demanderait un WAD de base officiel, les émulateurs font mieux.\n" +
             "• Jaquettes GameTDB 2D/3D/full/disc + wiitdb.xml dans apps/usbloader_gx/.\n\n" +
-            "Ensuite : copie le CONTENU du dossier de destination à la racine de ta SD / partition FAT32,\n" +
-            "active les sources Wii + GameCube dans USB Loader GX, et c'est tout.",
+            "Envoi direct en réseau local : sur la Wii ou la vWii, lance WiiXplorer depuis la Homebrew Channel,\n" +
+            "démarre son serveur FTP (menu réseau) et laisse-le ouvert : il affiche l'IP de la console.\n" +
+            "Dans l'app, clique « Détecter la Wii » ou tape l'IP, choisis /usb pour le disque de jeux ou /sd pour la carte SD,\n" +
+            "« Tester », puis « Envoyer maintenant » ou coche l'envoi après conversion. Les fichiers déjà présents sont sautés\n" +
+            "et un envoi interrompu reprend où il s'était arrêté. Attention vitesse : le Wi-Fi Wii/vWii fait environ\n" +
+            "0,5 à 1,5 Mio/s, un gros jeu peut prendre une heure ; pour une grosse bibliothèque, le disque branché au PC reste imbattable.\n\n" +
+            "Ensuite : active les sources Wii + GameCube dans USB Loader GX, et c'est tout.",
             "Wii ROM Converter — aide", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         var fileButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
@@ -133,6 +144,44 @@ internal sealed class MainForm : Form
         var options = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         options.Controls.AddRange(new Control[] { _covers, _split, _keepAll });
 
+        // --- Envoi direct Wii/vWii en reseau local (FTP WiiXplorer / FTPii) ---
+        _remoteRoot.Items.AddRange(new object[] { "/usb", "/sd", "/" });
+        _remoteRoot.Text = "/usb";
+        var detect = new Button { Text = "Détecter la Wii", AutoSize = true };
+        detect.Click += async (_, _) => await DetectWiiAsync();
+        var testFtp = new Button { Text = "Tester", AutoSize = true };
+        testFtp.Click += async (_, _) => await TestFtpAsync();
+        var sendNow = new Button { Text = "Envoyer maintenant", AutoSize = true };
+        sendNow.Click += async (_, _) => await SendNowAsync();
+        var launchHbc = new Button { Text = "Lancer WiiXplorer via Homebrew Channel", AutoSize = true };
+        launchHbc.Click += async (_, _) => await LaunchWiiXplorerAsync();
+        var installHbc = new Button { Text = "Installer WiiXplorer sur la SD via HBC", AutoSize = true };
+        installHbc.Click += async (_, _) => await InstallWiiXplorerAsync();
+        var networkRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+        networkRow.Controls.AddRange(new Control[]
+        {
+            new Label { Text = "Wii/vWii (FTP WiiXplorer)  IP :", AutoSize = true, Anchor = AnchorStyles.Left },
+            _wiiIp,
+            new Label { Text = "Port :", AutoSize = true },
+            _wiiPort,
+            new Label { Text = "Dossier console :", AutoSize = true },
+            _remoteRoot,
+            new Label { Text = "Utilisateur :", AutoSize = true },
+            _ftpUser,
+            new Label { Text = "Mot de passe :", AutoSize = true },
+            _ftpPass,
+            detect, testFtp, sendNow, _sendAfter, launchHbc, installHbc,
+        });
+        var networkBox = new GroupBox
+        {
+            Text = "Envoi direct à la Wii / vWii en réseau local — lance WiiXplorer sur la console, démarre son serveur FTP, laisse-le ouvert",
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Padding = new Padding(8),
+        };
+        networkBox.Controls.Add(networkRow);
+        LoadSettings();
+
         _progress.Dock = DockStyle.Top;
         _progress.Height = 22;
         _progress.Minimum = 0;
@@ -160,10 +209,11 @@ internal sealed class MainForm : Form
         split.Panel1.Controls.Add(_files);
         split.Panel2.Controls.Add(_log);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(10) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(10) };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -172,10 +222,11 @@ internal sealed class MainForm : Form
         layout.Controls.Add(split, 0, 2);
         layout.Controls.Add(destRow, 0, 3);
         layout.Controls.Add(options, 0, 4);
+        layout.Controls.Add(networkBox, 0, 5);
         var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, AutoSize = true };
         bottom.Controls.Add(_progress, 0, 0);
         bottom.Controls.Add(actionRow, 0, 1);
-        layout.Controls.Add(bottom, 0, 5);
+        layout.Controls.Add(bottom, 0, 6);
         Controls.Add(layout);
 
         if (args.Length > 0) AddPaths(args);
@@ -228,10 +279,20 @@ internal sealed class MainForm : Form
             });
             var result = await Task.Run(() => converter.ConvertAll(inputs, options, _cts.Token));
             _progress.Value = 1000;
-            MessageBox.Show(this,
-                $"Terminé : {result.Succeeded} OK, {result.Skipped} ignoré(s), {result.Failed} erreur(s).\n\n" +
-                "Copie le contenu du dossier de destination à la racine de ta SD / partition FAT32.",
-                "Wii ROM Converter", MessageBoxButtons.OK,
+            string summary = $"Terminé : {result.Succeeded} OK, {result.Skipped} ignoré(s), {result.Failed} erreur(s).";
+            if (_sendAfter.Checked && result.Succeeded > 0)
+            {
+                Log("Envoi direct à la Wii/vWii...");
+                _progress.Value = 0;
+                var ftpResult = await UploadToWiiAsync(_cts.Token);
+                summary += $"\n\nEnvoi console : {ftpResult.Uploaded} envoyé(s), {ftpResult.Skipped} déjà présent(s), {ftpResult.Failed} erreur(s).";
+                _progress.Value = 1000;
+            }
+            else
+            {
+                summary += "\n\nCopie le contenu du dossier de destination à la racine de ta SD / partition FAT32, ou clique « Envoyer maintenant » pour l'envoyer en réseau local.";
+            }
+            MessageBox.Show(this, summary, "Wii ROM Converter", MessageBoxButtons.OK,
                 result.Failed == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
         catch (OperationCanceledException)
@@ -249,5 +310,196 @@ internal sealed class MainForm : Form
             _cts.Dispose();
             _cts = null;
         }
+    }
+
+    // ---------- envoi direct Wii/vWii ----------
+
+    private FtpOptions FtpOptionsFromUi()
+    {
+        string host = _wiiIp.Text.Trim();
+        if (host.Length == 0)
+            throw new InvalidOperationException("Entre l'IP de la Wii/vWii (affichée par WiiXplorer quand son serveur FTP tourne), ou clique « Détecter la Wii ».");
+        SaveSettings();
+        return new FtpOptions
+        {
+            Host = host,
+            Port = (int)_wiiPort.Value,
+            User = _ftpUser.Text.Trim(),
+            Password = _ftpPass.Text,
+            RemoteRoot = _remoteRoot.Text.Trim(),
+        };
+    }
+
+    private async Task<FtpUploadResult> UploadToWiiAsync(CancellationToken ct)
+    {
+        var opt = FtpOptionsFromUi();
+        string localRoot = _dest.Text.Trim();
+        var uploader = new WiiFtpUploader(Log, fraction =>
+        {
+            if (InvokeRequired) BeginInvoke(() => _progress.Value = (int)(fraction * 1000));
+            else _progress.Value = (int)(fraction * 1000);
+        });
+        return await Task.Run(() => uploader.UploadTree(localRoot, opt, ct));
+    }
+
+    private async Task RunBusyAsync(Func<CancellationToken, Task> work)
+    {
+        _cts = new CancellationTokenSource();
+        _convert.Enabled = false;
+        _cancel.Enabled = true;
+        _progress.Value = 0;
+        try
+        {
+            await work(_cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Log("Annulé. Relance l'envoi quand tu veux : il reprendra où il s'était arrêté.");
+        }
+        catch (Exception ex)
+        {
+            Log("ERREUR : " + ex.Message);
+            MessageBox.Show(this, ex.Message, "Wii ROM Converter", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            _convert.Enabled = true;
+            _cancel.Enabled = false;
+            _cts.Dispose();
+            _cts = null;
+        }
+    }
+
+    private Task DetectWiiAsync() => RunBusyAsync(async ct =>
+    {
+        Log("Recherche d'un serveur FTP Wii sur le réseau local...");
+        var uploader = new WiiFtpUploader(Log);
+        var found = await Task.Run(() => uploader.DiscoverWii(ct));
+        if (found.Count > 0)
+        {
+            _wiiIp.Text = found[0];
+            Log(found.Count == 1
+                ? $"IP remplie automatiquement : {found[0]}. Clique « Tester » pour vérifier /usb ou /sd."
+                : $"{found.Count} serveurs FTP trouvés, j'ai mis le premier ({found[0]}). Vérifie avec « Tester », change l'IP si ce n'est pas la console.");
+            SaveSettings();
+        }
+    });
+
+    private Task TestFtpAsync() => RunBusyAsync(async ct =>
+    {
+        var opt = FtpOptionsFromUi();
+        Log($"Test de connexion FTP vers {opt.Host}:{opt.Port}{opt.RemoteRoot}...");
+        var uploader = new WiiFtpUploader(Log);
+        string report = await Task.Run(() => uploader.TestConnection(opt, ct));
+        Log(report);
+        MessageBox.Show(this, report + "\n\nLa console répond, tu peux envoyer.", "Wii ROM Converter",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    });
+
+    private Task SendNowAsync() => RunBusyAsync(async ct =>
+    {
+        var result = await UploadToWiiAsync(ct);
+        _progress.Value = 1000;
+        MessageBox.Show(this,
+            $"Envoi terminé : {result.Uploaded} envoyé(s), {result.Skipped} déjà présent(s), {result.Failed} erreur(s).\n\n" +
+            "Quitte WiiXplorer sur la console et lance USB Loader GX.",
+            "Wii ROM Converter", MessageBoxButtons.OK,
+            result.Failed == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+    });
+
+    private async Task<string> EnsureConsoleIpAsync(CancellationToken ct)
+    {
+        string ip = _wiiIp.Text.Trim();
+        if (ip.Length > 0) return ip;
+        Log("IP vide : recherche de la console sur le réseau local...");
+        var uploader = new WiiFtpUploader(Log);
+        var found = await Task.Run(() => uploader.DiscoverWii(ct));
+        if (found.Count == 0)
+            throw new InvalidOperationException("Console introuvable sur le réseau. Ouvre la Homebrew Channel sur la Wii/vWii, puis tape son IP (bouton HOME dans la HBC pour l'afficher) ou relance la détection.");
+        _wiiIp.Text = found[0];
+        SaveSettings();
+        return found[0];
+    }
+
+    private Task LaunchWiiXplorerAsync() => RunBusyAsync(async ct =>
+    {
+        string ip = await EnsureConsoleIpAsync(ct);
+        var wiiload = new WiiloadClient(Log);
+        var (dol, _) = await Task.Run(() => wiiload.GetWiiXplorer(ct));
+        Log("Envoi de WiiXplorer à la Homebrew Channel (la console doit être sur l'écran principal de la HBC)...");
+        await Task.Run(() => wiiload.SendExecutable(ip, dol, "boot.dol", ct));
+        Log("WiiXplorer doit démarrer sur la TV. Démarre son serveur FTP depuis le menu réseau, je détecte la suite tout seul.");
+        bool ftpUp = await Task.Run(() => wiiload.WaitForFtp(ip, (int)_wiiPort.Value, TimeSpan.FromMinutes(3), ct));
+        if (ftpUp)
+        {
+            var opt = FtpOptionsFromUi();
+            var uploader = new WiiFtpUploader(Log);
+            Log(await Task.Run(() => uploader.TestConnection(opt, ct)));
+            MessageBox.Show(this, "WiiXplorer tourne sur la console et son serveur FTP répond.\nTu peux cliquer « Envoyer maintenant », ou cocher l'envoi après conversion.",
+                "Wii ROM Converter", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        else
+        {
+            Log("Serveur FTP toujours pas détecté après 3 minutes. Vérifie sur la TV que WiiXplorer est ouvert et que son serveur FTP est démarré, puis clique « Tester ».");
+        }
+    });
+
+    private Task InstallWiiXplorerAsync() => RunBusyAsync(async ct =>
+    {
+        string ip = await EnsureConsoleIpAsync(ct);
+        var wiiload = new WiiloadClient(Log);
+        var (_, installZip) = await Task.Run(() => wiiload.GetWiiXplorer(ct));
+        Log("Envoi du paquet WiiXplorer à la Homebrew Channel pour installation sur la SD...");
+        await Task.Run(() => wiiload.SendAppZip(ip, installZip, "wiixplorer.zip", ct));
+        MessageBox.Show(this,
+            "Paquet envoyé. Sur la TV, la Homebrew Channel demande confirmation : accepte, WiiXplorer s'installe dans SD:/apps/wiixplorer.\n\n" +
+            "Ensuite lance-le depuis la HBC et démarre son serveur FTP, ou utilise « Lancer WiiXplorer via Homebrew Channel » pour le démarrer directement depuis ici.",
+            "Wii ROM Converter", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    });
+
+    private static string SettingsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "WiiRomConverter", "settings.txt");
+
+    private void SaveSettings()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            File.WriteAllLines(SettingsPath, new[]
+            {
+                "ip=" + _wiiIp.Text.Trim(),
+                "port=" + (int)_wiiPort.Value,
+                "root=" + _remoteRoot.Text.Trim(),
+                "user=" + _ftpUser.Text.Trim(),
+                "sendAfter=" + _sendAfter.Checked,
+                "dest=" + _dest.Text.Trim(),
+                // mot de passe volontairement jamais enregistre
+            });
+        }
+        catch { /* reglages best effort */ }
+    }
+
+    private void LoadSettings()
+    {
+        try
+        {
+            if (!File.Exists(SettingsPath)) return;
+            foreach (var line in File.ReadAllLines(SettingsPath))
+            {
+                var parts = line.Split('=', 2);
+                if (parts.Length != 2) continue;
+                switch (parts[0])
+                {
+                    case "ip": _wiiIp.Text = parts[1]; break;
+                    case "port": if (int.TryParse(parts[1], out int p)) _wiiPort.Value = Math.Clamp(p, 1, 65535); break;
+                    case "root": _remoteRoot.Text = parts[1]; break;
+                    case "user": _ftpUser.Text = parts[1]; break;
+                    case "sendAfter": _sendAfter.Checked = parts[1] == "True"; break;
+                    case "dest": if (parts[1].Length > 0) _dest.Text = parts[1]; break;
+                }
+            }
+        }
+        catch { /* reglages best effort */ }
     }
 }

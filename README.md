@@ -8,7 +8,30 @@ manuelle fichier -> Dolphin -> rangement -> GameTDB pour Wii / vWii.
 1. Lance `WiiRomConverter.exe` (ou glisse des fichiers directement sur l'exe).
 2. Glisse tes fichiers/dossiers dans la fenetre.
 3. Choisis la destination (par defaut Bureau\Wii - Pret a copier, ou directement la racine SD/FAT32).
-4. Clique « Tout convertir », puis copie le CONTENU de la destination a la racine de la SD / partition FAT32.
+4. Clique « Tout convertir », puis copie le CONTENU de la destination a la racine de la SD / partition FAT32,
+   ou envoie-le directement a la console en reseau local (voir ci-dessous).
+
+## Envoi direct Wii / vWii en reseau local
+
+Sur la console, deux voies, au choix :
+
+- **Via la Homebrew Channel (wiiload)** : ouvre la Homebrew Channel sur la Wii/vWii
+  (ecran principal), puis dans l'app clique « Lancer WiiXplorer via Homebrew Channel ».
+  L'app telecharge WiiXplorer depuis l'Open Shop Channel la premiere fois, l'envoie a la
+  console qui le lance, attend que tu demarres son serveur FTP (menu reseau de WiiXplorer),
+  le detecte tout seul, et tu peux envoyer. « Installer WiiXplorer sur la SD via HBC »
+  installe WiiXplorer dans SD:/apps/wiixplorer (confirmation a l'ecran) pour les prochaines fois.
+- **WiiXplorer deja installe** : lance-le, demarre son serveur FTP, puis « Detecter la Wii »
+  (scan du reseau local, ports FTP et Homebrew Channel) ou tape l'IP affichee, « Tester », « Envoyer maintenant ».
+
+Dossier console : `/usb` pour le disque de jeux, `/sd` pour la carte SD.
+Les fichiers deja presents a la bonne taille sont sautes, un envoi interrompu reprend
+ou il s'etait arrete, et l'envoi peut etre automatique apres conversion.
+Vitesse honnete : le Wi-Fi Wii/vWii fait environ 0,5 a 1,5 Mio/s, un gros jeu Wii peut
+prendre une heure. Pour une grosse bibliotheque, brancher le disque au PC reste imbattable ;
+le reseau est parfait pour ajouter un jeu ou des jaquettes sans rien debrancher.
+Note vWii : lance WiiXplorer depuis la Homebrew Channel en mode vWii pour atteindre la
+partition FAT32 du disque ; en mode Wii U, cette partition est invisible.
 
 ## Conversions
 
