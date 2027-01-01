@@ -66,6 +66,23 @@ public sealed class WiiFtpUploader
             _log("Rien a envoyer : le dossier de destination est vide. Convertis d'abord un jeu.");
             return result;
         }
+        // Preflight: fail fast and clearly instead of retrying every file.
+        try
+        {
+            using var probe = new FtpSession(opt, _log);
+            probe.Connect(ct);
+            var entries = probe.ListNames(opt.RemoteRoot, ct);
+            _log($"Console joignable, {NormalizeRoot(opt.RemoteRoot)} contient {entries.Count} element(s).");
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"Envoi impossible vers {opt.Host}:{opt.Port}{NormalizeRoot(opt.RemoteRoot)} : {ex.Message} " +
+                "Verifie dans l'ordre : 1) WiiXplorer est ouvert sur la console et son serveur FTP est demarre (menu reseau), " +
+                "2) le dossier console est /usb pour le disque de jeux ou /sd pour la carte SD (pas / tout court), " +
+                "3) l'IP est bien celle de la Wii/vWii. Puis clique une seule fois sur « Envoyer maintenant ».");
+        }
         _log($"Envoi FTP vers {opt.Host}:{opt.Port}{NormalizeRoot(opt.RemoteRoot)} : {files.Count} fichier(s), {totalBytes / 1048576.0:0.0} Mio.");
         _log("Rappel vitesse : le Wi-Fi de la Wii/vWii tourne autour de 0,5 a 1,5 Mio/s. Un gros jeu Wii peut prendre tres longtemps ; les fichiers deja presents a la bonne taille sont sautes, et un envoi interrompu reprend ou il s'etait arrete.");
 
@@ -246,12 +263,7 @@ internal sealed class FtpSession : IDisposable
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            throw new InvalidOperationException(
-                $"Connexion FTP refusee par {_opt.Host}:{_opt.Port} ({ex.Message}). " +
-                "Ca veut dire que rien n'ecoute sur ce port a cette adresse : soit le serveur FTP de WiiXplorer n'est pas demarre sur la console " +
-                "(lance WiiXplorer, menu reseau, demarre le serveur FTP et laisse-le ouvert), soit l'IP n'est pas celle de la Wii/vWii " +
-                "(dans la Homebrew Channel, bouton HOME pour afficher l'IP), soit le PC et la console ne sont pas sur le meme reseau. " +
-                "Astuce : clique d'abord « Lancer WiiXplorer via HBC » avec la Homebrew Channel ouverte sur son ecran principal.");
+            throw new InvalidOperationException($"Connexion FTP refusee par {_opt.Host}:{_opt.Port} : rien n'ecoute sur ce port (serveur FTP de WiiXplorer pas demarre, ou mauvaise IP).");
         }
         var stream = _control.GetStream();
         _reader = new StreamReader(stream, Encoding.UTF8);

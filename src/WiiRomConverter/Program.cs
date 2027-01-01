@@ -29,6 +29,7 @@ internal sealed class MainForm : Form
     private readonly TextBox _ftpUser = new() { Width = 92, Text = "anonymous" };
     private readonly TextBox _ftpPass = new() { Width = 92, UseSystemPasswordChar = true };
     private readonly CheckBox _sendAfter = new() { Text = "Envoyer à la Wii/vWii après conversion", AutoSize = true };
+    private readonly List<Button> _networkButtons = new();
     private CancellationTokenSource? _cts;
 
     public MainForm(string[] args)
@@ -180,6 +181,7 @@ internal sealed class MainForm : Form
             Padding = new Padding(8),
         };
         networkBox.Controls.Add(networkRow);
+        _networkButtons.AddRange(new[] { detect, testFtp, sendNow, launchHbc, installHbc });
         LoadSettings();
 
         _progress.Dock = DockStyle.Top;
@@ -249,6 +251,14 @@ internal sealed class MainForm : Form
         _log.AppendText(message + Environment.NewLine);
     }
 
+
+    private void SetBusy(bool busy)
+    {
+        _convert.Enabled = !busy;
+        _cancel.Enabled = busy;
+        foreach (var b in _networkButtons) b.Enabled = !busy;
+    }
+
     private async Task ConvertAsync()
     {
         if (_files.Items.Count == 0)
@@ -267,8 +277,7 @@ internal sealed class MainForm : Form
             KeepAllPartitions = _keepAll.Checked,
         };
         _cts = new CancellationTokenSource();
-        _convert.Enabled = false;
-        _cancel.Enabled = true;
+        SetBusy(true);
         _progress.Value = 0;
         try
         {
@@ -305,8 +314,7 @@ internal sealed class MainForm : Form
         }
         finally
         {
-            _convert.Enabled = true;
-            _cancel.Enabled = false;
+            SetBusy(false);
             _cts.Dispose();
             _cts = null;
         }
@@ -345,8 +353,7 @@ internal sealed class MainForm : Form
     private async Task RunBusyAsync(Func<CancellationToken, Task> work)
     {
         _cts = new CancellationTokenSource();
-        _convert.Enabled = false;
-        _cancel.Enabled = true;
+        SetBusy(true);
         _progress.Value = 0;
         try
         {
@@ -363,8 +370,7 @@ internal sealed class MainForm : Form
         }
         finally
         {
-            _convert.Enabled = true;
-            _cancel.Enabled = false;
+            SetBusy(false);
             _cts.Dispose();
             _cts = null;
         }
