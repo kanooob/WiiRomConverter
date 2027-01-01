@@ -9,8 +9,8 @@
     <AssemblyName>WiiRomConverter</AssemblyName>
     <RootNamespace>WiiRomConverter</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.1.1</Version>
-    <FileVersion>1.1.1.0</FileVersion>
+    <Version>1.1.2</Version>
+    <FileVersion>1.1.2.0</FileVersion>
     <Product>Wii ROM Converter</Product>
     <Description>Convertit les jeux Wii, GameCube, retro et WAD en arborescence prete pour Wii/vWii, avec jaquettes GameTDB.</Description>
   </PropertyGroup>

@@ -239,7 +239,20 @@ internal sealed class FtpSession : IDisposable
     public void Connect(CancellationToken ct)
     {
         _control = new TcpClient { ReceiveTimeout = 30000, SendTimeout = 30000 };
-        _control.ConnectAsync(_opt.Host, _opt.Port, ct).AsTask().GetAwaiter().GetResult();
+        try
+        {
+            _control.ConnectAsync(_opt.Host, _opt.Port, ct).AsTask().GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"Connexion FTP refusee par {_opt.Host}:{_opt.Port} ({ex.Message}). " +
+                "Ca veut dire que rien n'ecoute sur ce port a cette adresse : soit le serveur FTP de WiiXplorer n'est pas demarre sur la console " +
+                "(lance WiiXplorer, menu reseau, demarre le serveur FTP et laisse-le ouvert), soit l'IP n'est pas celle de la Wii/vWii " +
+                "(dans la Homebrew Channel, bouton HOME pour afficher l'IP), soit le PC et la console ne sont pas sur le meme reseau. " +
+                "Astuce : clique d'abord « Lancer WiiXplorer via HBC » avec la Homebrew Channel ouverte sur son ecran principal.");
+        }
         var stream = _control.GetStream();
         _reader = new StreamReader(stream, Encoding.UTF8);
         _writer = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\r\n", AutoFlush = true };
