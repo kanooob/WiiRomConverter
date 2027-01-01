@@ -23,11 +23,11 @@ internal sealed class MainForm : Form
     private readonly CheckBox _keepAll = new() { Text = "Garder les partitions update/chaîne Wii (plus gros, inutile en général)", Checked = false, AutoSize = true };
     private readonly Button _convert = new() { Text = "▶  Tout convertir", Height = 44, Font = new Font("Segoe UI", 12, FontStyle.Bold) };
     private readonly Button _cancel = new() { Text = "Annuler", Height = 44, Enabled = false };
-    private readonly TextBox _wiiIp = new() { Width = 130, PlaceholderText = "192.168.1.x" };
+    private readonly TextBox _wiiIp = new() { Width = 118, PlaceholderText = "192.168.1.x" };
     private readonly NumericUpDown _wiiPort = new() { Minimum = 1, Maximum = 65535, Value = 21, Width = 70 };
-    private readonly ComboBox _remoteRoot = new() { Width = 110, DropDownStyle = ComboBoxStyle.DropDown };
-    private readonly TextBox _ftpUser = new() { Width = 110, Text = "anonymous" };
-    private readonly TextBox _ftpPass = new() { Width = 110, UseSystemPasswordChar = true };
+    private readonly ComboBox _remoteRoot = new() { Width = 92, DropDownStyle = ComboBoxStyle.DropDown };
+    private readonly TextBox _ftpUser = new() { Width = 92, Text = "anonymous" };
+    private readonly TextBox _ftpPass = new() { Width = 92, UseSystemPasswordChar = true };
     private readonly CheckBox _sendAfter = new() { Text = "Envoyer à la Wii/vWii après conversion", AutoSize = true };
     private CancellationTokenSource? _cts;
 
@@ -35,8 +35,8 @@ internal sealed class MainForm : Form
     {
         Text = "Wii ROM Converter — tout-en-un Wii / GameCube / rétro";
         Width = 980;
-        Height = 830;
-        MinimumSize = new Size(860, 680);
+        Height = 780;
+        MinimumSize = new Size(840, 620);
         StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("Segoe UI", 10);
         AllowDrop = true;
@@ -153,11 +153,11 @@ internal sealed class MainForm : Form
         testFtp.Click += async (_, _) => await TestFtpAsync();
         var sendNow = new Button { Text = "Envoyer maintenant", AutoSize = true };
         sendNow.Click += async (_, _) => await SendNowAsync();
-        var launchHbc = new Button { Text = "Lancer WiiXplorer via Homebrew Channel", AutoSize = true };
+        var launchHbc = new Button { Text = "Lancer WiiXplorer via HBC", AutoSize = true };
         launchHbc.Click += async (_, _) => await LaunchWiiXplorerAsync();
-        var installHbc = new Button { Text = "Installer WiiXplorer sur la SD via HBC", AutoSize = true };
+        var installHbc = new Button { Text = "Installer sur SD via HBC", AutoSize = true };
         installHbc.Click += async (_, _) => await InstallWiiXplorerAsync();
-        var networkRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
+        var networkRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
         networkRow.Controls.AddRange(new Control[]
         {
             new Label { Text = "Wii/vWii (FTP WiiXplorer)  IP :", AutoSize = true, Anchor = AnchorStyles.Left },
@@ -174,9 +174,9 @@ internal sealed class MainForm : Form
         });
         var networkBox = new GroupBox
         {
-            Text = "Envoi direct à la Wii / vWii en réseau local — lance WiiXplorer sur la console, démarre son serveur FTP, laisse-le ouvert",
+            Text = "Envoi direct Wii / vWii en réseau local — Homebrew Channel ouverte, ou WiiXplorer + serveur FTP démarré",
             Dock = DockStyle.Top,
-            AutoSize = true,
+            Height = 122,
             Padding = new Padding(8),
         };
         networkBox.Controls.Add(networkRow);
@@ -205,7 +205,7 @@ internal sealed class MainForm : Form
         _log.BackColor = Color.FromArgb(18, 22, 30);
         _log.ForeColor = Color.FromArgb(220, 230, 240);
 
-        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 230 };
+        var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 190 };
         split.Panel1.Controls.Add(_files);
         split.Panel2.Controls.Add(_log);
 
