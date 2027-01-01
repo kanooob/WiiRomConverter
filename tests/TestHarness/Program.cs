@@ -195,7 +195,7 @@ if (WiiConverter.FindDolphinTool() == null)
 {
     var wiiload = new WiiloadClient(m => Console.WriteLine("  " + m));
     byte[] dol = new byte[200_000];
-    new Random(42).NextBytes(dol);
+    for (int i = 0; i < dol.Length; i++) dol[i] = (byte)((i / 251) % 64); // compressible, like a real .dol
     using (var fake = new FakeWiiloadServer())
     {
         wiiload.SendExecutable("127.0.0.1", dol, "boot.dol", default, fake.Port);
