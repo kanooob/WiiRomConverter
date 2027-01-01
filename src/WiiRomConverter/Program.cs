@@ -146,7 +146,7 @@ internal sealed class MainForm : Form
         options.Controls.AddRange(new Control[] { _covers, _split, _keepAll });
 
         // --- Envoi direct Wii/vWii en reseau local (FTP WiiXplorer / FTPii) ---
-        _remoteRoot.Items.AddRange(new object[] { "/usb", "/sd", "/" });
+        _remoteRoot.Items.AddRange(new object[] { "/usb1", "/usb", "/sd", "/sd1", "/" });
         _remoteRoot.Text = "/usb";
         var detect = new Button { Text = "Détecter la Wii", AutoSize = true };
         detect.Click += async (_, _) => await DetectWiiAsync();

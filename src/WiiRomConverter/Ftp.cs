@@ -12,7 +12,7 @@ public sealed class FtpOptions
     public string User { get; init; } = "anonymous";
     public string Password { get; init; } = "";
     /// <summary>Remote root, e.g. /usb (game drive) or /sd (SD card) in WiiXplorer / FTPii.</summary>
-    public string RemoteRoot { get; init; } = "/usb";
+    public string RemoteRoot { get; set; } = "/usb";
 }
 
 public sealed class FtpUploadResult
@@ -39,10 +39,35 @@ public sealed class WiiFtpUploader
         _progress = progress ?? (_ => { });
     }
 
+
+    /// <summary>WiiXplorer exposes the drive as usb1 (not usb) on some setups, FTPii as usb.
+    /// List the virtual root and correct the requested root when a matching device exists.</summary>
+    private void ResolveRemoteRoot(FtpSession ftp, FtpOptions opt, CancellationToken ct)
+    {
+        string wanted = NormalizeRoot(opt.RemoteRoot);
+        List<string> devices;
+        try { devices = ftp.ListNames("/", ct).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+        catch { return; }
+        if (devices.Count == 0) return;
+        _log($"Peripheriques vus sur la console : {string.Join(", ", devices)}.");
+        string leaf = wanted.Trim('/');
+        string? match = devices.FirstOrDefault(d => d.Equals(leaf, StringComparison.OrdinalIgnoreCase))
+            ?? devices.FirstOrDefault(d => d.StartsWith(leaf, StringComparison.OrdinalIgnoreCase)
+                                           && d[leaf.Length..].All(char.IsDigit));
+        if (wanted == "/")
+            match = devices.FirstOrDefault(d => d.StartsWith("usb", StringComparison.OrdinalIgnoreCase));
+        if (match != null && !("/" + match).Equals(wanted, StringComparison.OrdinalIgnoreCase))
+        {
+            _log($"Dossier console corrige automatiquement : {wanted} -> /{match} (c'est le nom du peripherique sur cette console).");
+            opt.RemoteRoot = "/" + match;
+        }
+    }
+
     public string TestConnection(FtpOptions opt, CancellationToken ct = default)
     {
         using var ftp = new FtpSession(opt, _log);
         ftp.Connect(ct);
+        ResolveRemoteRoot(ftp, opt, ct);
         string pwd = ftp.Pwd(ct);
         var entries = ftp.ListNames(opt.RemoteRoot, ct);
         return $"Connecte a {opt.Host}:{opt.Port}, dossier courant {pwd}, " +
@@ -71,6 +96,7 @@ public sealed class WiiFtpUploader
         {
             using var probe = new FtpSession(opt, _log);
             probe.Connect(ct);
+            ResolveRemoteRoot(probe, opt, ct);
             var entries = probe.ListNames(opt.RemoteRoot, ct);
             _log($"Console joignable, {NormalizeRoot(opt.RemoteRoot)} contient {entries.Count} element(s).");
         }
@@ -80,7 +106,7 @@ public sealed class WiiFtpUploader
             throw new InvalidOperationException(
                 $"Envoi impossible vers {opt.Host}:{opt.Port}{NormalizeRoot(opt.RemoteRoot)} : {ex.Message} " +
                 "Verifie dans l'ordre : 1) WiiXplorer est ouvert sur la console et son serveur FTP est demarre (menu reseau), " +
-                "2) le dossier console est /usb pour le disque de jeux ou /sd pour la carte SD (pas / tout court), " +
+                "2) le dossier console est le peripherique liste ci-dessus (souvent /usb1 chez WiiXplorer, /usb chez FTPii, /sd ou /sd1 pour la SD), " +
                 "3) l'IP est bien celle de la Wii/vWii. Puis clique une seule fois sur « Envoyer maintenant ».");
         }
         _log($"Envoi FTP vers {opt.Host}:{opt.Port}{NormalizeRoot(opt.RemoteRoot)} : {files.Count} fichier(s), {totalBytes / 1048576.0:0.0} Mio.");
@@ -298,10 +324,29 @@ internal sealed class FtpSession : IDisposable
 
     public List<string> ListNames(string remoteDir, CancellationToken ct)
     {
+        try
+        {
+            return ListNamesCore($"NLST {remoteDir}", ct);
+        }
+        catch (InvalidOperationException) when (remoteDir != "/")
+        {
+            // FTPii refuses NLST with a path argument (550 Function not implemented):
+            // enter the directory first, then list without argument.
+            Send($"CWD {remoteDir}", ct);
+            var (cwdCode, cwdText) = ReadReply(ct);
+            if (cwdCode != 250)
+                throw new InvalidOperationException($"Dossier {remoteDir} introuvable sur la console (code {cwdCode} : {cwdText}). Verifie le nom du peripherique (usb, usb1, sd, sd1...).");
+            try { return ListNamesCore("NLST", ct); }
+            finally { Send("CWD /", ct); ReadReply(ct); }
+        }
+    }
+
+    private List<string> ListNamesCore(string command, CancellationToken ct)
+    {
         using var data = OpenDataConnection(ct);
-        Send($"NLST {remoteDir}", ct);
+        Send(command, ct);
         var (code, text) = ReadReply(ct);
-        if (code is not (150 or 125)) throw new InvalidOperationException($"Liste de {remoteDir} impossible (code {code} : {text}). Le dossier existe-t-il sur la console ? /usb = disque, /sd = carte SD.");
+        if (code is not (150 or 125)) throw new InvalidOperationException($"Liste impossible via {command} (code {code} : {text}).");
         var names = new List<string>();
         using (var reader = new StreamReader(data.GetStream(), Encoding.UTF8))
         {
@@ -309,12 +354,12 @@ internal sealed class FtpSession : IDisposable
             while ((line = reader.ReadLine()) != null)
             {
                 line = line.Trim();
-                if (line.Length == 0) continue;
+                if (line.Length == 0 || line is "." or "..") continue;
                 names.Add(line.Split('/').Last());
             }
         }
         Expect(226, ct);
-        return names;
+        return names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Returns bytes actually sent, or -1 when the remote file already has the right size.</summary>
