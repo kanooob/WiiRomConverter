@@ -158,6 +158,8 @@ internal sealed class MainForm : Form
         launchHbc.Click += async (_, _) => await LaunchWiiXplorerAsync();
         var installHbc = new Button { Text = "Installer sur SD via HBC", AutoSize = true };
         installHbc.Click += async (_, _) => await InstallWiiXplorerAsync();
+        var autoFtpii = new Button { Text = "Envoi auto via HBC (FTPii, sans toucher a la TV)", AutoSize = true };
+        autoFtpii.Click += async (_, _) => await AutoSendFtpiiAsync();
         var networkRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
         networkRow.Controls.AddRange(new Control[]
         {
@@ -171,17 +173,17 @@ internal sealed class MainForm : Form
             _ftpUser,
             new Label { Text = "Mot de passe :", AutoSize = true },
             _ftpPass,
-            detect, testFtp, sendNow, _sendAfter, launchHbc, installHbc,
+            detect, testFtp, sendNow, _sendAfter, launchHbc, installHbc, autoFtpii,
         });
         var networkBox = new GroupBox
         {
             Text = "Envoi direct Wii / vWii en réseau local — Homebrew Channel ouverte, ou WiiXplorer + serveur FTP démarré",
             Dock = DockStyle.Top,
-            Height = 122,
+            Height = 152,
             Padding = new Padding(8),
         };
         networkBox.Controls.Add(networkRow);
-        _networkButtons.AddRange(new[] { detect, testFtp, sendNow, launchHbc, installHbc });
+        _networkButtons.AddRange(new[] { detect, testFtp, sendNow, launchHbc, installHbc, autoFtpii });
         LoadSettings();
 
         _progress.Dock = DockStyle.Top;
@@ -461,6 +463,38 @@ internal sealed class MainForm : Form
             "Paquet envoyé. Sur la TV, la Homebrew Channel demande confirmation : accepte, WiiXplorer s'installe dans SD:/apps/wiixplorer.\n\n" +
             "Ensuite lance-le depuis la HBC et démarre son serveur FTP, ou utilise « Lancer WiiXplorer via Homebrew Channel » pour le démarrer directement depuis ici.",
             "Wii ROM Converter", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    });
+
+
+    private Task AutoSendFtpiiAsync() => RunBusyAsync(async ct =>
+    {
+        string ip = await EnsureConsoleIpAsync(ct);
+        var wiiload = new WiiloadClient(Log);
+        var (dol, _) = await Task.Run(() => wiiload.GetHomebrew("ftpii", "FTPii", ct));
+        Log("Envoi de FTPii a la Homebrew Channel (console sur l'ecran principal de la HBC). Son serveur FTP demarre tout seul, rien a toucher sur la TV.");
+        await Task.Run(() => wiiload.SendExecutable(ip, dol, "boot.dol", ct));
+        bool ftpUp = await Task.Run(() => wiiload.WaitForFtp(ip, (int)_wiiPort.Value, TimeSpan.FromSeconds(60), ct,
+            "FTPii demarre son serveur FTP tout seul, laisse-lui quelques secondes."));
+        if (!ftpUp)
+            throw new InvalidOperationException("FTPii lance mais son serveur FTP ne repond pas apres 60 secondes. Verifie sur la TV ce que FTPii affiche, ou passe par WiiXplorer.");
+        Log($"FTPii pret, envoi automatique vers {ip}{_remoteRoot.Text}...");
+        FtpUploadResult result;
+        try
+        {
+            result = await UploadToWiiAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(ex.Message +
+                " Si FTPii ne voit pas ton disque USB (frequent avec les disques durs), ce n'est pas un bug de l'app : " +
+                "reviens a la Homebrew Channel, clique « Lancer WiiXplorer via HBC », demarre son serveur FTP sur la TV, puis « Envoyer maintenant ».");
+        }
+        _progress.Value = 1000;
+        MessageBox.Show(this,
+            $"Envoi auto termine : {result.Uploaded} envoye(s), {result.Skipped} deja present(s), {result.Failed} erreur(s).\n\n" +
+            "Quitte FTPii sur la console et lance USB Loader GX.",
+            "Wii ROM Converter", MessageBoxButtons.OK,
+            result.Failed == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
     });
 
     private static string SettingsPath => Path.Combine(

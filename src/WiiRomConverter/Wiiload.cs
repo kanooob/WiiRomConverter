@@ -14,7 +14,6 @@ namespace WiiRomConverter;
 public sealed class WiiloadClient
 {
     public const int Port = 4299;
-    private const string WiiXplorerZipUrl = "https://hbb1.oscwii.org/hbb/wiixplorer/wiixplorer.zip";
 
     private readonly Action<string> _log;
 
@@ -100,29 +99,33 @@ public sealed class WiiloadClient
     /// in the layout the Homebrew Channel expects for SD installation.
     /// </summary>
     public (byte[] Dol, byte[] InstallZip) GetWiiXplorer(CancellationToken ct = default)
+        => GetHomebrew("wiixplorer", "WiiXplorer", ct);
+
+    /// <summary>Same as GetWiiXplorer for any Open Shop Channel homebrew (e.g. ftpii).</summary>
+    public (byte[] Dol, byte[] InstallZip) GetHomebrew(string slug, string displayName, CancellationToken ct = default)
     {
         string cacheDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "WiiRomConverter", "wiixplorer");
+            "WiiRomConverter", slug);
         string dolPath = Path.Combine(cacheDir, "boot.dol");
-        string zipPath = Path.Combine(cacheDir, "wiixplorer-install.zip");
+        string zipPath = Path.Combine(cacheDir, slug + "-install.zip");
         if (File.Exists(dolPath) && File.Exists(zipPath))
         {
-            _log("WiiXplorer deja en cache local.");
+            _log($"{displayName} deja en cache local.");
             return (File.ReadAllBytes(dolPath), File.ReadAllBytes(zipPath));
         }
-        _log("Telechargement de WiiXplorer depuis l'Open Shop Channel (une seule fois)...");
+        _log($"Telechargement de {displayName} depuis l'Open Shop Channel (une seule fois)...");
         byte[] zipBytes;
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) })
         {
             http.DefaultRequestHeaders.UserAgent.ParseAdd("WiiRomConverter/1.1");
-            zipBytes = http.GetByteArrayAsync(WiiXplorerZipUrl, ct).GetAwaiter().GetResult();
+            zipBytes = http.GetByteArrayAsync($"https://hbb1.oscwii.org/hbb/{slug}/{slug}.zip", ct).GetAwaiter().GetResult();
         }
         using var archive = new ZipArchive(new MemoryStream(zipBytes));
         var dolEntry = archive.Entries.FirstOrDefault(e =>
             e.FullName.Replace('\\', '/').EndsWith("/boot.dol", StringComparison.OrdinalIgnoreCase)
             || e.Name.Equals("boot.dol", StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidDataException("boot.dol introuvable dans le paquet WiiXplorer telecharge.");
+            ?? throw new InvalidDataException($"boot.dol introuvable dans le paquet {displayName} telecharge.");
         byte[] dol;
         using (var s = dolEntry.Open())
         using (var ms = new MemoryStream())
@@ -130,14 +133,14 @@ public sealed class WiiloadClient
             s.CopyTo(ms);
             dol = ms.ToArray();
         }
-        // Rebuild an install zip in HBC layout: wiixplorer/boot.dol, meta.xml, icon.png
+        // Rebuild an install zip in HBC layout: <slug>/boot.dol, meta.xml, icon.png
         using var outMs = new MemoryStream();
         using (var outZip = new ZipArchive(outMs, ZipArchiveMode.Create, leaveOpen: true))
         {
             foreach (var entry in archive.Entries)
             {
                 if (entry.Length == 0) continue;
-                string name = "wiixplorer/" + entry.Name;
+                string name = slug + "/" + entry.Name;
                 var copy = outZip.CreateEntry(name, CompressionLevel.Optimal);
                 using var src = entry.Open();
                 using var dst = copy.Open();
@@ -148,12 +151,12 @@ public sealed class WiiloadClient
         Directory.CreateDirectory(cacheDir);
         File.WriteAllBytes(dolPath, dol);
         File.WriteAllBytes(zipPath, installZip);
-        _log($"WiiXplorer pret ({dol.Length / 1024} Kio), mis en cache pour les prochaines fois.");
+        _log($"{displayName} pret ({dol.Length / 1024} Kio), mis en cache pour les prochaines fois.");
         return (dol, installZip);
     }
 
     /// <summary>Waits until the console FTP server answers, e.g. after launching WiiXplorer via wiiload.</summary>
-    public bool WaitForFtp(string host, int port, TimeSpan timeout, CancellationToken ct = default)
+    public bool WaitForFtp(string host, int port, TimeSpan timeout, CancellationToken ct = default, string waitHint = "Dans WiiXplorer, demarre le serveur FTP depuis le menu reseau, puis laisse-le ouvert.")
     {
         var deadline = DateTime.UtcNow + timeout;
         bool announced = false;
@@ -173,7 +176,7 @@ public sealed class WiiloadClient
             catch { /* pas encore pret */ }
             if (!announced)
             {
-                _log("En attente du serveur FTP de la console... Dans WiiXplorer, demarre le serveur FTP depuis le menu reseau, puis laisse-le ouvert.");
+                _log("En attente du serveur FTP de la console... " + waitHint);
                 announced = true;
             }
             Thread.Sleep(2000);
